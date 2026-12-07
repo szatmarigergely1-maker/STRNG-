@@ -135,6 +135,9 @@ export function settingsPage() {
     ${sections('Napló és biztonsági mentés',`<p class="muted">Az eredményeid ebben a böngészőben maradnak. Telefoncsere előtt készíts mentést.</p>
       ${rowLink('Napló letöltése','backup')}${rowLink('Visszaállítás fájlból','restore')}
       ${S.recovery() ? rowLink('Előző napló visszaállítása','recover') : ''}${deleted}`)}
+    ${sections('Mi történik az adataimmal?', `<p>Az eredményeidet, edzéssúlyaidat és megjegyzéseidet ez a böngésző tárolja. Az edző sem kapja meg őket automatikusan. Közös eszközön más is megnyithatja a naplódat.</p>
+      <p>A naplót a „Napló és biztonsági mentés” alatt letöltheted. A törölt bejegyzések helyben visszaállíthatók. Ha a böngésződben törlöd a webhely összes adatát, a helyi naplót és a visszaállítható bejegyzéseket is elveszíted. A letöltött mentés külön fájl marad.</p>
+      <p>Az üzemeltető Szatmári Gergely E.V. A vendégnézet nem használ hirdetési vagy látogatottságmérő követőkódot. A tárhelyet adó GitHub Pages biztonsági célból naplózza a látogatók IP-címét. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">A GitHub adatvédelmi tájékoztatója</a></p>`)}
     <div class="settings-footer">${btn('Edzői belépés','coach-login','','linkbtn','lock')}</div>`;
 }
 

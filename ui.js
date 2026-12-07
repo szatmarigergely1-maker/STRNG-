@@ -81,6 +81,11 @@ export function modal(title,body,{submit='',onSave=null,onShow=null,focus='',can
 export function confirmAction(title,body,submit,fn){modal(title,`<p class="pre">${esc(body)}</p>`,{submit,onSave:fn,watch:false});}
 export const fields=form=>Object.fromEntries(new FormData(form).entries());
 export function initUI(){
+  $('.skip').addEventListener('click', event => {
+    event.preventDefault();
+    $('#content').focus();
+    $('#content').scrollIntoView({block:'start'});
+  });
   document.addEventListener('click',async e=>{
     const b=e.target.closest('button[data-act]');if(!b||b.disabled||!actions.has(b.dataset.act))return;
     try{await actions.get(b.dataset.act)(b.dataset.val||'',b);}catch(err){fail(err);}

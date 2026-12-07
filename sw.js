@@ -1,6 +1,6 @@
 const scope=self.registration.scope;
-const name='strng-shell:'+scope+':v22';
-const assets=["./edzes.html", "./guest-v22.js", "./guest-v22.css", "./app.js", "./boot.js", "./apple-touch-icon.png", "./coach.js", "./icon-192.png", "./icon-512.png", "./index.html", "./logging.js", "./manifest.webmanifest", "./model.js", "./pages.js", "./storage.js", "./strng.css", "./strng-fitness.png", "./training-data.js", "./ui.js"];
+const name='strng-shell:'+scope+':v23';
+const assets=["./edzes.html", "./guest-v23.js", "./guest-v22.css", "./app.js", "./boot.js", "./apple-touch-icon.png", "./coach.js", "./icon-192.png", "./icon-512.png", "./index.html", "./logging.js", "./manifest.webmanifest", "./model.js", "./pages.js", "./storage.js", "./strng.css", "./strng-fitness.png", "./training-data.js", "./ui.js"];
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(name);
