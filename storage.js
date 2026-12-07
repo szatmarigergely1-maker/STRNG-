@@ -1,22 +1,37 @@
-import { MEMBER, PUBLIC, COACH, EMPTY, HISTORY_LIMIT, checkedJSON, memberDoc, baseMember, publicDoc, publicFile, validatePlan, signature, ready, backup } from './model.js';
+import { MEMBER, PUBLIC, COACH, EMPTY, HISTORY_LIMIT, checkedJSON, memberDoc, baseMember, publicDoc, publicFile, validatePlan, signature, ready, backup, parseClock } from './model.js';
 const LEGACY='strng_apple_v3';
-const GH_PREF='strng_github_destination:'+location.pathname.replace(/\/[^/]*$/,'/');
+const FIRST_JOURNAL='strng_training_system_v2';
+const appPath = new URL('.', location.href).pathname;
+const GH_PREF = 'strng_github_destination:' + appPath;
+const feedCache = PUBLIC + ':' + appPath;
+const legacyCache = MEMBER + '_coach_wods:' + appPath;
 const clone=x=>JSON.parse(JSON.stringify(x));
 const tryGet=key=>{try{return localStorage.getItem(key);}catch{return null;}};
 const parse=(s,otherwise)=>s?checkedJSON(s):otherwise;
 export let member=baseMember(), remote=EMPTY(), coach=EMPTY(), legacyWods={};
 export let memberIssue='',feedState='loading', remoteTime=0, coachIssue='', ghSent=false;
 let memberSeen=tryGet(MEMBER),coachSeen=null,localMeta={},remoteKnown=false;
-try{const raw=memberSeen||tryGet(LEGACY);if(raw)member=memberDoc(checkedJSON(raw));}
+const previousJournal = () => tryGet(LEGACY) || tryGet(FIRST_JOURNAL);
+function initialMember() {
+  const recent = memberSeen || tryGet(LEGACY);
+  if (recent) return memberDoc(checkedJSON(recent));
+  const raw = tryGet(FIRST_JOURNAL);
+  if (!raw) return baseMember();
+  const old = checkedJSON(raw);
+  const two = old.runTimes?.['2k'];
+  const five = old.runTimes?.['5k'];
+  return memberDoc({...old, runTimes:{t2:parseClock(two) ? two : '', t5:parseClock(five) ? five : ''}});
+}
+try{member=initialMember();}
 catch{memberIssue='A meglévő napló nem olvasható. A Beállításokban letöltheted az eredeti adatot vagy visszaállíthatsz egy mentést.';}
-try{const o=parse(tryGet(PUBLIC),{});if(o.doc){remote=publicDoc(validatePlan(o.doc));remoteTime=Number(o.publishedAt)||0;remoteKnown=!!remoteTime;}}catch{}
+try{const o=parse(tryGet(feedCache) ?? tryGet(PUBLIC),{});if(o.doc){remote=publicDoc(validatePlan(o.doc));remoteTime=Number(o.publishedAt)||0;remoteKnown=!!remoteTime;}}catch{}
 function oldWods(obj){
   if(obj?.version!==1||!obj.wods||typeof obj.wods!=='object'||Array.isArray(obj.wods)||Object.keys(obj.wods).length>1500)throw Error();
   const entries=Object.entries(obj.wods);
   if(entries.some(([k,v])=>!/^\d{4}-\d\d-\d\d$/.test(k)||typeof v!=='string'||v.length>20000))throw Error();
   return Object.fromEntries(entries);
 }
-try{legacyWods=oldWods(parse(tryGet(MEMBER+'_coach_wods'),null));}catch{}
+try{legacyWods=oldWods(parse(tryGet(legacyCache) ?? tryGet(MEMBER+'_coach_wods'),null));}catch{}
 function sizeGuard(text,limit=HISTORY_LIMIT){if(new Blob([text]).size>limit)throw Error('Betelt a helyi napló. Készíts fájlmentést a Beállításokban.');}
 function write(key,text){
   try{localStorage.setItem(key,text);}
@@ -29,11 +44,11 @@ export function commitMember(change,{recover=false,expected=memberSeen}={}){
   if(current!==memberSeen||expected!==memberSeen)throw Error('Közben megváltozott a napló egy másik ablakban. Nyisd meg újra a bejegyzést.');
   const next=memberDoc(change(clone(member))),text=JSON.stringify(next);
   sizeGuard(text);
-  if(recover)write(MEMBER+'_recovery',memberIssue?(current||tryGet(LEGACY)||''):backup(member));
+  if(recover)write(MEMBER+'_recovery',memberIssue?(current||previousJournal()||''):backup(member));
   write(MEMBER,text);memberSeen=text;member=next;memberIssue='';
 }
 export const recovery=()=>tryGet(MEMBER+'_recovery');
-export const rawMember=()=>memberSeen||tryGet(LEGACY)||'';
+export const rawMember=()=>memberSeen||previousJournal()||'';
 export function reloadMember(){
   const raw=tryGet(MEMBER);if(raw===memberSeen)return;
   try{member=raw?memberDoc(checkedJSON(raw)):baseMember();memberSeen=raw;memberIssue='';}
@@ -102,23 +117,35 @@ async function fetchText(url,max,options={}){
   }finally{clearTimeout(timer);}
 }
 export async function refreshFeed(){
+  if(location.protocol==='file:'){feedState=remoteTime?'offline':'missing';return;}
   if(reading)return reading;
   reading=(async()=>{
     try{
       const r=publicFile(await fetchText('./strng-plan.json',2*1024*1024));
       if(r.publishedAt>=remoteTime||!remoteKnown){
         remote=r.doc;remoteTime=r.publishedAt;remoteKnown=true;
-        try{write(PUBLIC,JSON.stringify({doc:remote,publishedAt:remoteTime}));}catch{}
+        try{write(feedCache,JSON.stringify({doc:remote,publishedAt:remoteTime}));}catch{}
       }
       feedState='fresh';
-    }catch(e){feedState=e.status===404?'missing':'offline';}
+    }catch(e){
+      if(e.status===404){
+        remote=EMPTY();remoteTime=0;remoteKnown=false;feedState='missing';
+        try{write(feedCache,'{}');}catch{}
+      }else feedState='offline';
+    }
     finally{reading=null;}
   })();return reading;
 }
 export async function refreshLegacy(){
+  if(location.protocol==='file:')return;
   try{const txt=await fetchText('./coach-wods.json',1024*1024);
-    legacyWods=oldWods(checkedJSON(txt,1024*1024));try{write(MEMBER+'_coach_wods',txt);}catch{}
-  }catch{}
+    legacyWods=oldWods(checkedJSON(txt,1024*1024));try{write(legacyCache,txt);}catch{}
+  }catch(e){
+    if(e.status===404){
+      legacyWods={};
+      try{write(legacyCache,'{"version":1,"wods":{}}');}catch{}
+    }
+  }
 }
 export const planText=(doc=projected())=>JSON.stringify({app:'strng-public-plan',version:1,publishedAt:new Date().toISOString(),doc},null,2);
 export function repoDefaults(){

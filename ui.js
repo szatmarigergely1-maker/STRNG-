@@ -1,6 +1,7 @@
 export const $=q=>document.querySelector(q);
 export const esc=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const paths={
+  settings:'<path d="M4 6h16M4 12h16M4 18h16m-11-15v6m8 0v6m-5 0v6"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 4h3"/>',
   chart:'<path d="M3 3v17h18M6 15l4-5 4 2 6-7"/>',run:'<circle cx="15" cy="4" r="2"/><path d="m9 9 4-2 4 5h4M4 12l5-3 3 6-5 6m5-6 5 5"/>',
   house:'<path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-7h6v7"/>',left:'<path d="m14 6-6 6 6 6"/>',

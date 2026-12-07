@@ -16,7 +16,10 @@ export const nfmt = n => Number(n).toLocaleString('hu-HU',{maximumFractionDigits
 export const number = v => Number(String(v ?? '').trim().replace(',','.'));
 export const pad = n => String(n).padStart(2,'0');
 export const clock = n => `${Math.floor(n/60)}:${pad(Math.round(n)%60)}`;
-export const uid = () => crypto.randomUUID();
+export function uid() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('');
+}
 export const isDate = s => typeof s==='string' && /^\d{4}-\d\d-\d\d$/.test(s) &&
   Number.isFinite(Date.parse(s+'T12:00Z')) && new Date(s+'T12:00Z').toISOString().slice(0,10)===s;
 const localStamp = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});

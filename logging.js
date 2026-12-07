@@ -1,13 +1,13 @@
 import * as M from './model.js';
 import * as S from './storage.js';
-import {runWeeks,workouts} from './training-data.js';
+import {runWeeks} from './training-data.js';
 import {$,esc,icon,btn,modal,close,notify,action,input,area,select,opt,minutesFields,confirmAction} from './ui.js';
 export const sessions=runWeeks.flatMap(w=>w.sessions.map(s=>({...s,week:w.week})));
 const session=id=>sessions.find(s=>s.id===id);
 const numAttrs='inputmode="decimal" maxlength="8" placeholder="kg"';
 const repAttrs='inputmode="numeric" pattern="[0-9]*" maxlength="3"';
 const homeName='Kitörés · V-up · Burpee';
-export const homeTitle=id=>id===M.HOME_ID?homeName:workouts.find(w=>w.id===id)?.title||'Otthoni edzés';
+
 let ctx;
 export const logOf=id=>S.member.logs.find(l=>l.id===id);
 export const groupRef=g=>g.length?(M.isCustom(g[0])?'custom:'+g[0].id:'daily'):'daily';
@@ -43,7 +43,7 @@ export function measuredText(l){
 const rowsLabel=s=>`${s.count>1?s.count+' × ':''}${s.reps}${s.amrap?'+':''} ism.`;
 export function plannedHTML(c,rows){
   if(!rows.length)return '';
-  return `<div class="sets">${rows.map(s=>`<div><b>${esc(rowsLabel(s))}</b><small>${s.kg?M.nfmt(s.kg)+' kg':s.pct?s.pct+'%':'saját súly'}</small></div>`).join('')}</div>`;
+  return `<div class="sets">${rows.map(s=>`<div><b>${esc(rowsLabel(s))}</b><small>${s.kg?M.nfmt(s.kg)+' kg':s.pct?s.pct+'% edzésmax':'saját súly'}</small></div>`).join('')}</div>`;
 }
 function singleRow(s,i,manual){
   return `<div class="formrow" data-set-row>
@@ -67,8 +67,8 @@ export function strengthEditor(c,date,g,old=null,swap=false){
   const kg=old?.amrapKg||plan.at(-1)?.kg||'';
   const note=old?.note||'';
   if(isAmrap){
-    modal(title,`<p class="muted">${M.fmtDate(date)} · ${week}. hét · AMRAP</p>
-      <div class="twocol">${input('kg','Utolsó sorozat (kg)',kg,numAttrs)}${input('reps','Elért ismétlés',old?.amrapReps??'',repAttrs)}</div>
+    modal(title,`<p class="muted">${M.fmtDate(date)} · az utolsó sorozat eredménye</p>
+      <div class="twocol">${input('kg','Használt súly (kg)',kg,numAttrs)}${input('reps','Hány ismétlés sikerült?',old?.amrapReps??'',repAttrs)}</div>
       <details${note?' open':''}><summary>Megjegyzés</summary>${area('note','Saját megjegyzés',note,2)}</details>${change}`,
       {submit:'Eredmény mentése',focus:kg?'[name=reps]':'[name=kg]',onSave:f=>{
         const k=M.number(f.kg),r=M.number(f.reps);
@@ -112,9 +112,9 @@ export function strengthEditor(c,date,g,old=null,swap=false){
 }
 export function noteEditor(date,g,old){
   const save=sessionCommit(old,S.memberVersion());
-  modal('Saját WOD-megjegyzés',area('note','Mit végeztél másképp?',old?.note||old?.details||'',3),{submit:'Megjegyzés mentése',focus:'textarea',onSave:f=>{
-    const note=f.note.trim();if(!note)throw Error('Írd be a módosítást.');
-    save({...base(old,date),part:'group',type:'Csoportos WOD',title:'WOD · megjegyzés',groupKey:old?.groupKey||groupRef(g),classId:old?.classId||g[0]?.id||'',note,details:note},'Megjegyzés elmentve.');
+  modal('Edzéseredmény',area('note','Eredményed (idő, kör, ismétlés vagy súly)',old?.note||old?.details||'',3),{submit:'Mentés',focus:'textarea',onSave:f=>{
+    const note=f.note.trim();if(!note)throw Error('Írd be az eredményed.');
+    save({...base(old,date),part:'group',type:'Csoportos WOD',title:'Csoportos edzés',groupKey:old?.groupKey||groupRef(g),classId:old?.classId||g[0]?.id||'',note,details:old?.note && old.details!==old.note ? old.details : note},'Eredmény elmentve.');
   }});
 }
 export function runEditor(ref='',old=null){
@@ -135,12 +135,13 @@ export function runEditor(ref='',old=null){
 }
 export function homeEditor(id,old=null){
   const save=sessionCommit(old,S.memberVersion());
-  modal(homeTitle(id),`${input('date','Edzés napja',old?.date||M.today(),`type="date" max="${M.today()}"`)}
+  const title=old?.title || (id===M.HOME_ID ? homeName : 'Otthoni edzés');
+  modal(title,`${input('date','Edzés napja',old?.date||M.today(),`type="date" max="${M.today()}"`)}
     <fieldset><legend>Teljes idő</legend>${minutesFields('time',M.parseClock(old?.score))}</fieldset>${area('note','Súly és megjegyzés (opcionális)',old?.note||'',2)}`,
     {submit:'Eredmény mentése',onSave:f=>{
       const sec=M.duration(f.timeMin,f.timeSec),note=f.note.trim();
       if(id===M.HOME_ID&&!sec||!sec&&!note)throw Error(id===M.HOME_ID?'Írd be az edzés teljes idejét.':'Adj meg egy eredményt vagy megjegyzést.');
-      save({...base(old,f.date),part:'metcon',type:'Otthoni edzés',refId:id,title:old?.title||homeTitle(id),score:sec?M.clock(sec):'',scoreType:sec?'time':'other',note,details:sec?M.clock(sec)+(note?' · '+note:''):note});
+      save({...base(old,f.date),part:'metcon',type:'Otthoni edzés',refId:id,title,score:sec?M.clock(sec):'',scoreType:sec?'time':'other',note,details:sec?M.clock(sec)+(note?' · '+note:''):note});
     }});
 }
 export function weightEditor(key='sq',mode='w531'){
@@ -165,7 +166,8 @@ export function weightEditor(key='sq',mode='w531'){
 export function paceEditor(){
   const stamp=S.memberVersion(),r=S.member.runTimes;
   modal('Futótempó beállítása',`<fieldset><legend>Legutóbbi 5 km ideje</legend>${minutesFields('five',M.parseClock(r.t5))}</fieldset>
-    <details${r.t2?' open':''}><summary>2 km-es idő megadása</summary>${minutesFields('two',M.parseClock(r.t2))}</details>`,
+    <fieldset><legend>Legutóbbi 2 km ideje</legend>${minutesFields('two',M.parseClock(r.t2))}</fieldset>
+    <small>A személyes céltempóhoz mindkét idő szükséges.</small>`,
     {submit:'Idők mentése',onSave:f=>{
       const five=M.duration(f.fiveMin,f.fiveSec,14400),two=M.duration(f.twoMin,f.twoSec,7200);
       if((f.fiveMin||f.fiveSec)&&!five||(f.twoMin||f.twoSec)&&!two)throw Error('Ellenőrizd a megadott időket.');
@@ -174,9 +176,28 @@ export function paceEditor(){
       close();ctx.render();notify('Tempóbeállítás elmentve.');
     }});
 }
+function isTextEntry(log) {
+  return ['legacy','custom'].includes(log.part) || !log.part ||
+    log.part === 'metcon' && log.refId !== M.HOME_ID ||
+    log.part === 'run' && !log.durationSec && !session(log.refId);
+}
+function textEntryEditor(log) {
+  const save = sessionCommit(log, S.memberVersion());
+  modal('Korábbi bejegyzés', input('title','Edzés neve',log.title || log.type || 'Edzés','maxlength="200"')
+    + area('details','Edzésleírás és eredmény',log.details || '',4)
+    + (log.score ? input('score','Saját eredmény',log.score) : '')
+    + (log.note ? area('note','Megjegyzés',log.note,2) : ''), {
+    submit:'Módosítások mentése',
+    onSave: f => {
+      const title = f.title.trim();
+      if (!title) throw Error('Adj nevet az edzésnek.');
+      save({...log, title, details:f.details.trim(), score:f.score?.trim() ?? log.score, note:f.note?.trim() ?? log.note});
+    }
+  });
+}
 export function detail(l){
   if(!l)return;
-  const canEdit=['run','metcon','lift','strength','group'].includes(l.part)&&(!['lift','strength'].includes(l.part)||M.LIFTS[l.liftKey]);
+  const canEdit=isTextEntry(l) || ['run','metcon','group'].includes(l.part) || ['lift','strength'].includes(l.part) && Object.hasOwn(M.LIFTS,l.liftKey);
   modal(l.title||l.type||'Korábbi edzés',`<p class="muted">${esc(M.fullDate(l.date))}</p><b>${esc(measuredText(l))}</b>
     ${l.details&&l.details!==measuredText(l)?`<p class="pre">${esc(l.details)}</p>`:''}${l.note&&!l.details?.includes(l.note)?`<p class="pre">${esc(l.note)}</p>`:''}
     <div class="actions">${canEdit?btn('Módosítás','edit-entry',l.id,'action primary','edit'):''}${btn('Törlés','remove-entry',l.id,'action danger')}</div>`,{watch:false});
@@ -185,6 +206,7 @@ export function initLogging(context){
   ctx=context;
   action('entry',id=>detail(logOf(id)));
   action('edit-entry',id=>{const l=logOf(id);if(!l)return;
+    if(isTextEntry(l))return textEntryEditor(l);
     const group=ctx.groupFor(l);
     if(l.part==='run')return runEditor(l.refId,l);if(l.part==='metcon')return homeEditor(l.refId,l);if(l.part==='group')return noteEditor(l.date,group,l);
     strengthEditor({liftKey:l.assignedLift||l.liftKey,strengthWeek:l.week||1,strengthScheme:M.schemaFor(l)},l.date,group,l);

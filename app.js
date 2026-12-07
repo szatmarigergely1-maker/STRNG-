@@ -1,46 +1,233 @@
 import * as M from './model.js';
 import * as S from './storage.js';
-import {$,btn,heading,iconBtn,icon,action,initUI,esc,editing,safeURL} from './ui.js';
-import {existingStrength,noteOf,strengthEditor,noteEditor,measuredText,plannedHTML,initLogging} from './logging.js';
-import {initCoach,coachScreen,isCoach} from './coach.js';
-import {initPages,runPage,homePage,resultsPage,settingsPage} from './pages.js';
-let page='training',date=M.today(),selected='',preview=false,lastDay=date;
-const nav=[['training','Edzés','calendar'],['results','Eredményeim','chart'],['running','Futás','run'],['home','Otthon','house']];
-const doc=()=>preview&&isCoach()?S.projected():S.remote;
-const groups=d=>M.groupsFor(M.visibleClasses(doc()).filter(c=>c.date===d));
-const group=()=>groups(date).find(g=>g.some(c=>c.id===selected))||groups(date)[0]||[];
-function training(){
- const g=group(),c=g[0],all=M.visibleClasses(doc()),now=M.nowHu(),start=M.weekStart(date),cancelled=all.filter(c=>c.date===date&&c.status==='cancelled');
- const days=Array.from({length:7},(_,i)=>{const d=M.addDays(start,i),has=all.some(c=>c.date===d);return `<button class="day ${d===date?'selected':''} ${d===M.today()?'today':''}" data-act="date" data-val="${d}" aria-label="${M.fullDate(d)}${has?' · edzés':''}" aria-pressed="${d===date}"><small>${['H','K','Sze','Cs','P','Szo','V'][i]}</small><b>${Number(d.slice(-2))}</b><span class="dot">${d===M.today()?'Ma':has?'●':''}</span></button>`;}).join('');
- let html=heading('Edzés',M.fullDate(date))+`<section class="card week"><div class="row"><b>Heti órarend</b><div class="arrows">${iconBtn('Előző hét','date',M.addDays(date,-7),'left')}${btn('Ma','date',M.today(),'quiet')}${iconBtn('Következő hét','date',M.addDays(date,7),'right')}</div></div><div class="days">${days}</div></section>`;
- for(const n of doc().announcements.map(x=>M.visible(x)).filter(n=>n&&n.startAt<=now&&n.endAt>now))html+=`<aside class="notice ${n.kind==='cancel'?'cancel':''}"><b>${esc(n.title)}</b><p>${esc(n.body)}</p></aside>`;
- for(const x of cancelled)html+=`<aside class="notice cancel"><b>A ${esc(x.time)}-os ${esc(x.type)} elmarad.</b><p>${esc(x.changeNote)}</p></aside>`;
- const gs=groups(date);if(gs.length>1)html+=`<div class="chips">${gs.map(a=>`<button data-act="group" data-val="${esc(a[0].id)}" aria-pressed="${g[0]?.id===a[0].id}">${esc(a[0].type)} · ${esc(a[0].time)}</button>`).join('')}</div>`;
- if(c)html+=`<div class="slots"><b>${esc(c.type)}</b>${g.map(x=>safeURL(x.bookingUrl)?`<a href="${esc(safeURL(x.bookingUrl))}" target="_blank" rel="noopener noreferrer">${esc(x.time)} · foglalás</a>`:`<span>${esc(x.time)}</span>`).join('')}</div>`;
- for(const x of g.filter(x=>x.changeNote))html+=`<p class="notice">${esc(x.time+' · '+x.changeNote)}</p>`;
- const wod=c?c.wod:S.legacyWods[date]||S.member.dailyWods[date],old=c&&existingStrength(date,g,c),note=noteOf(date,g),can=date<=M.today()&&!preview;
- if(c||wod){
- html+='<div class="columns">';
- if(c?.liftKey){const rows=M.planRows(c,S.member,date);html+=`<section class="dark"><div class="row"><p class="eyebrow">Főgyakorlat</p><span class="tag">${esc(M.SCHEMES[c.strengthScheme||'w531'])}</span></div><h2>${esc(M.LIFTS[c.liftKey])}</h2>${plannedHTML(c,rows)}${c.strength?`<p class="pre">${esc(c.strength)}</p>`:''}${old?`<div class="saved"><b>Mentve · ${esc(measuredText(old))}</b>${can?btn('Módosítás','strength','','quiet'):''}</div>`:can?btn('Eredmény rögzítése','strength','','action primary','plus'):''}${rows.length&&!rows.some(x=>x.kg)&&!preview?btn('Saját súly megadása','weights',c.liftKey,'linkbtn'):''}</section>`;}
- html+=`<section class="card"><p class="eyebrow">Napi edzés</p><h2>${esc(c?.title||'WOD')}</h2><div class="wod-board">${esc(wod||'A WOD még nem jelent meg.')}</div>${c?.alternatives?`<details><summary>Skálázási lehetőségek</summary><p class="pre">${esc(c.alternatives)}</p></details>`:''}${note?`<p class="saved">Saját megjegyzés · ${esc(note.note||note.details)}</p>`:''}${can&&wod?btn(note?'Megjegyzés módosítása':'Másképp végeztem','note','','linkbtn'):''}</section></div>`;
- }else{const next=all.find(x=>x.date>date&&x.status!=='cancelled');html+=`<section class="card"><h2>${cancelled.length?'Nincs több óra ezen a napon':'Erre a napra még nincs kiírt edzés'}</h2><p class="muted">A közzétett órákat pont jelöli a heti naptárban.</p>${next?btn('Következő edzés · '+M.fmtDate(next.date),'date',next.date,'action primary'):''}</section>`;}
- if(S.feedState==='offline')html+=`<p class="hint">Az órarendet most nem sikerült frissíteni.${S.remoteTime?' A legutóbb letöltött terv látható.':''} ${btn('Újrapróbálás','refresh','','quiet')}</p>`;
- return html;
+import { $, action, btn, close, editing, esc, icon, iconBtn, initUI, safeURL } from './ui.js';
+import { existingStrength, initLogging, measuredText, noteEditor, noteOf, plannedHTML, strengthEditor } from './logging.js';
+import { coachScreen, initCoach, isCoach } from './coach.js';
+import { homePage, initPages, resultsPage, runPage, settingsPage } from './pages.js';
+
+const navigation = [
+  ['training', 'Edzés', 'calendar'],
+  ['results', 'Eredményeim', 'chart'],
+  ['settings', 'Továbbiak', 'settings']
+];
+const routes = {training:'edzes', results:'eredmenyek', running:'futas', home:'otthon', settings:'beallitasok'};
+const routePage = () => Object.keys(routes).find(key => routes[key] === location.hash.slice(1)) || 'training';
+let page = routePage();
+let date = M.today();
+let selected = '';
+let preview = false;
+let lastDay = date;
+
+const plan = () => preview && isCoach() ? S.projected() : S.remote;
+const legacyWod = day => !preview ? S.legacyWods[day] : '';
+const groups = day => M.groupsFor(M.visibleClasses(plan()).filter(c => c.date === day));
+const selectedGroup = items => items.find(g => g.some(c => c.id === selected)) || items[0] || [];
+
+function calendar(classes, today) {
+  const start = M.weekStart(date);
+  const days = Array.from({length:7}, (_, i) => {
+    const key = M.addDays(start, i);
+    const scheduled = classes.filter(c => c.date === key);
+    const active = scheduled.some(c => c.status !== 'cancelled');
+    const hasPlan = active || (!scheduled.length && legacyWod(key));
+    const label = [M.fullDate(key), key === today && 'ma', hasPlan && 'edzés', !active && scheduled.length > 0 && 'elmarad'].filter(Boolean).join(' · ');
+    return `<button type="button" class="day${key === date ? ' selected' : ''}${key === today ? ' today' : ''}"
+      data-act="date" data-val="${key}" aria-label="${esc(label)}" aria-pressed="${key === date}">
+      <span>${['H','K','Sze','Cs','P','Szo','V'][i]}</span><b>${Number(key.slice(-2))}</b>
+      <span class="day-mark" aria-hidden="true">${hasPlan ? '•' : ''}</span></button>`;
+  }).join('');
+  return `<section class="week" aria-label="Heti órarend">
+    <div class="row"><div><h1>${date === today ? 'Mai edzés' : 'Edzés'}</h1><p class="muted">${M.fullDate(date)}</p></div>
+    <div class="arrows">${iconBtn('Előző hét','date',M.addDays(date,-7),'left')}
+    ${date !== today ? btn('Ma','date',today,'quiet') : ''}
+    ${iconBtn('Következő hét','date',M.addDays(date,7),'right')}</div></div>
+    <div class="days">${days}</div></section>`;
 }
-function render(){
- const views={training,results:resultsPage,running:runPage,home:homePage,settings:settingsPage,coach:coachScreen};
- $('#content').innerHTML=`<p id="page-error" class="error" role="alert" tabindex="-1" ${S.memberIssue?'':'hidden'}>${esc(S.memberIssue)}</p>`+(preview?`<div class="notice row">Edzői előnézet ${btn('Vissza a szerkesztéshez','coach-back')}</div>`:'')+views[page]();
- $('#nav').innerHTML=nav.map(([id,title,i])=>`<button data-act="nav" data-val="${id}" ${page===id?'aria-current="page"':''}>${icon(i)}${title}</button>`).join('');
+
+function activeNotices(now) {
+  return plan().announcements.map(item => M.visible(item, now))
+    .filter(n => n && n.startAt <= now && now < n.endAt);
 }
-function go(p){if(p==='coach'&&!isCoach())return;page=p;render();window.scrollTo(0,0);$('#content').focus({preventScroll:true});}
-async function refresh(){const before=JSON.stringify([S.remote,S.feedState,S.ghSent]);await S.refreshFeed();if(isCoach()&&!editing())S.reconcile();if(!editing()&&before!==JSON.stringify([S.remote,S.feedState,S.ghSent]))render();}
-const context={render,go,date:()=>date,preview:b=>{preview=b;},refresh,groupFor:l=>groups(l.date).find(g=>g.some(c=>c.id===l.classId))||[]};
-initUI();initLogging(context);initCoach(context);initPages(context);
-action('nav',p=>{preview=false;go(p);});action('date',d=>{if(M.isDate(d)){date=d;selected='';render();}});action('group',id=>{selected=id;render();});
-action('strength',()=>{const g=group();if(g.length&&!preview)strengthEditor(g[0],date,g,existingStrength(date,g,g[0]));});
-action('note',()=>{const g=group();if(!preview)noteEditor(date,g,noteOf(date,g));});action('refresh',refresh);
-render();refresh();S.refreshLegacy().then(()=>{if(page==='training'&&!editing())render();});
-function resume(){if(document.hidden||editing())return;const d=M.today();if(lastDay!==d){date=d;selected='';lastDay=d;render();}refresh();}
-document.addEventListener('visibilitychange',resume);window.addEventListener('online',resume);setInterval(resume,60000);
-window.addEventListener('storage',e=>{if(e.key===M.MEMBER){S.reloadMember();if(!editing())render();}});
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+function announcements(classes, now) {
+  const active = activeNotices(now);
+  const messages = active.map(n => `<aside class="notice${n.kind === 'cancel' ? ' cancel' : ''}"><b>${esc(n.title)}</b>${n.body ? `<p>${esc(n.body)}</p>` : ''}</aside>`);
+  for (const c of classes.filter(c => c.status === 'cancelled')) {
+    messages.push(`<aside class="notice cancel"><b>A ${esc(c.time)}-os ${esc(c.type)} elmarad.</b>${c.changeNote ? `<p>${esc(c.changeNote)}</p>` : ''}</aside>`);
+  }
+  return messages.join('');
+}
+
+function classTimes(group, choices) {
+  const first = group[0];
+  const options = choices.map(g => `<option value="${esc(g[0].id)}" ${g === group ? 'selected' : ''}>${esc(g[0].type)} · ${esc(g.map(c => c.time).join(', '))}</option>`).join('');
+  const times = group.map(c => {
+    const url = safeURL(c.bookingUrl);
+    const label = c.type === first.type ? c.time : `${c.type} ${c.time}`;
+    return url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} · Foglalás</a>` : `<time>${esc(label)}</time>`;
+  }).join('');
+  const booking = group.some(c => safeURL(c.bookingUrl));
+  return `${choices.length > 1 ? `<label class="group-picker">Csoport<select id="group-picker">${options}</select></label>` : ''}
+    ${choices.length === 1 || booking ? `<div class="slots">${choices.length === 1 ? `<b>${esc(first.type)}</b>` : ''}${times}</div>` : ''}
+    ${group.filter(c => c.changeNote).map(c => `<p class="notice">${esc(c.time)} · ${esc(c.changeNote)}</p>`).join('')}`;
+}
+
+function strengthCard(c, group, canLog) {
+  if (!c?.liftKey) return '';
+  const rows = M.planRows(c, S.member, date);
+  const old = existingStrength(date, group, c);
+  return `<section class="strength-card" aria-labelledby="lift-title">
+    <p class="eyebrow">Főgyakorlat</p><h2 id="lift-title">${esc(M.LIFTS[c.liftKey])}</h2>
+    ${plannedHTML(c, rows)}${c.strength ? `<p class="pre">${esc(c.strength)}</p>` : ''}
+    ${old ? `<p class="recorded">${icon('check')} Mentve · ${esc(measuredText(old))}</p>` : ''}
+    ${canLog ? btn(old ? 'Eredmény javítása' : 'Eredmény rögzítése','strength','','action primary') : ''}
+  </section>`;
+}
+
+function wodCard(c, wod, group, canLog) {
+  const note = noteOf(date, group);
+  const title = c?.title && c.title !== 'WOD' ? c.title : 'Edzésprogram';
+  return `<section class="wod-card" aria-labelledby="wod-title"><h2 id="wod-title">${esc(title)}</h2>
+    <p class="wod-board">${esc(wod || 'Az edző még nem tette közzé a feladatsort.')}</p>
+    ${c?.alternatives ? `<details><summary>Könnyítési lehetőségek</summary><p class="pre">${esc(c.alternatives)}</p></details>` : ''}
+    ${note ? `<p class="saved pre">${esc(note.note || note.details)}</p>` : ''}
+    ${wod && canLog ? btn(note ? 'Eredmény módosítása' : 'Eredmény feljegyzése','note','','action primary') : ''}
+  </section>`;
+}
+
+function training() {
+  const all = M.visibleClasses(plan());
+  const today = M.today();
+  const dayClasses = all.filter(c => c.date === date);
+  const choices = M.groupsFor(dayClasses);
+  const group = selectedGroup(choices);
+  const c = group[0];
+  const wod = c?.wod || (!dayClasses.length && legacyWod(date));
+  let html = calendar(all, today) + announcements(dayClasses, M.nowHu());
+  if (c || wod) {
+    if (c) html += classTimes(group, choices);
+    const canLog = date <= today && !preview;
+    html += `<div class="session-sheet">${strengthCard(c, group, canLog)}${wodCard(c, wod, group, canLog)}</div>`;
+  } else if (S.feedState === 'loading' && !S.remoteTime && !preview) {
+    html += '<p class="empty" role="status">Órarend betöltése…</p>';
+  } else if (S.feedState !== 'offline' || S.remoteTime || preview) {
+    const next = all.find(x => x.date > date && x.status !== 'cancelled');
+    const title = dayClasses.length ? 'Erre a napra nincs több óra.' : 'Erre a napra még nincs kiírt edzés.';
+    const previous = [...new Set([...Object.keys(S.legacyWods), ...all.map(x => x.date)])]
+      .filter(day => day < date && (all.some(x => x.date === day) ? all.some(x => x.date === day && x.status !== 'cancelled') : legacyWod(day)))
+      .sort().pop();
+    const nextStep = next ? btn('Következő óra · '+M.fmtDate(next.date),'date',next.date,'action primary') : (previous ? btn('Legutóbbi edzés · '+M.fmtDate(previous),'date',previous,'action') : '');
+    html += `<section class="blank-day"><h2>${title}</h2>${nextStep}</section>`;
+  }
+  if (S.feedState === 'offline' && !preview) {
+    html += `<div class="hint row wrap"><span>${S.remoteTime ? 'A legutóbb letöltött órarendet látod.' : 'Az órarendet most nem sikerült letölteni.'}</span>${btn('Újrapróbálás','refresh','','quiet')}</div>`;
+  }
+  return html;
+}
+
+const views = {training, results:resultsPage, running:runPage, home:homePage, settings:settingsPage, coach:coachScreen};
+let renderedFeed, renderedMember;
+function render() {
+  const active = document.activeElement;
+  renderedFeed = feedSignature();
+  renderedMember = S.member;
+  $('#content').innerHTML = `<p id="page-error" class="error" role="alert" tabindex="-1" ${S.memberIssue ? '' : 'hidden'}>${esc(S.memberIssue)}</p>`
+    + (preview ? `<div class="notice row">Edzői előnézet ${btn('Vissza a szerkesztéshez','coach-back')}</div>` : '')
+    + views[page]();
+  $('#nav').innerHTML = navigation.map(([id, title, symbol]) => {
+    const current = page === id ? ' aria-current="page"' : (['running','home','coach'].includes(page) && id === 'settings') ? ' aria-current="location"' : '';
+    return `<button type="button" data-act="nav" data-val="${id}"${current}>${icon(symbol)}${title}</button>`;
+  }).join('');
+  if (active?.dataset.act && !active.isConnected) {
+    const target = Array.from(document.querySelectorAll('button[data-act]')).find(b =>
+      b.dataset.act === active.dataset.act && b.dataset.val === active.dataset.val && b.getClientRects().length);
+    (target || $('#content')).focus({preventScroll:true});
+  }
+}
+function go(target, updateHistory = true) {
+  if (!Object.hasOwn(views, target) || (target === 'coach' && !isCoach())) return;
+  if (updateHistory && routes[target] && routePage() !== target) history.pushState(null, '', '#' + routes[target]);
+  page = target;
+  render();
+  window.scrollTo(0, 0);
+  $('#content').focus({preventScroll:true});
+}
+function changeDate(d) {
+  if (!M.isDate(d)) return;
+  date = d;
+  selected = '';
+  render();
+  $('.day.selected')?.focus({preventScroll:true});
+}
+
+function feedSignature() {
+  return JSON.stringify([M.visibleClasses(plan()), activeNotices(M.nowHu()), S.feedState, S.ghSent]);
+}
+async function refresh() {
+  await S.refreshFeed();
+  if (editing()) return;
+  if (isCoach()) S.reconcile();
+  if ((page === 'training' || page === 'coach') && renderedFeed !== feedSignature()) render();
+}
+const context = {render, go, date:() => date, preview:b => { preview = b; }, refresh,
+  groupFor:log => groups(log.date).find(g => g.some(c => c.id === log.classId)) || []};
+initUI();
+initLogging(context);
+initCoach(context);
+initPages(context);
+$('#dialog').addEventListener('close', () => {
+  if (!editing() && (renderedMember !== S.member || renderedFeed !== feedSignature())) render();
+});
+action('nav', target => { preview = false; go(target); });
+action('date', changeDate);
+$('#content').addEventListener('change', event => {
+  if (event.target.id !== 'group-picker') return;
+  selected = event.target.value;
+  render();
+  $('#group-picker').focus({preventScroll:true});
+});
+action('strength', () => {
+  const group = selectedGroup(groups(date));
+  if (group[0]?.liftKey && !preview && date <= M.today()) strengthEditor(group[0], date, group, existingStrength(date, group, group[0]));
+});
+action('note', () => {
+  const group = selectedGroup(groups(date));
+  if (!preview && date <= M.today()) noteEditor(date, group, noteOf(date, group));
+});
+action('refresh', refresh);
+window.addEventListener('popstate', () => {
+  if (editing()) {
+    history.pushState(null, '', '#' + (routes[page] || routes.settings));
+    close(false);
+    return;
+  }
+  preview = false;
+  go(routePage(), false);
+});
+render();
+refresh();
+const firstLegacy = S.legacyWods;
+S.refreshLegacy().then(() => {
+  if (page === 'training' && !editing() && JSON.stringify(firstLegacy) !== JSON.stringify(S.legacyWods)) render();
+});
+function resume() {
+  if (document.hidden || editing()) return;
+  const today = M.today();
+  if (lastDay !== today) {
+    if (date === lastDay) { date = today; selected = ''; }
+    lastDay = today;
+    render();
+  }
+  refresh();
+}
+document.addEventListener('visibilitychange', resume);
+window.addEventListener('online', resume);
+setInterval(resume, 60000);
+window.addEventListener('storage', event => {
+  if (event.key === M.MEMBER || event.key === null) {
+    S.reloadMember();
+    if (!editing()) render();
+  }
+});
+if (location.protocol !== 'file:' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
