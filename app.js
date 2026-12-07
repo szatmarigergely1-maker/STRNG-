@@ -13,7 +13,8 @@ const navigation = [
 const routes = {training:'edzes', results:'eredmenyek', running:'futas', home:'otthon', settings:'beallitasok'};
 const routePage = () => Object.keys(routes).find(key => routes[key] === location.hash.slice(1)) || 'training';
 let page = routePage();
-let date = M.today();
+const linkedDay = new URLSearchParams(location.search).get('nap');
+let date = M.isDate(linkedDay) ? linkedDay : M.today();
 let selected = '';
 let preview = false;
 let lastDay = date;
@@ -94,6 +95,22 @@ function wodCard(c, wod, group, canLog) {
   </section>`;
 }
 
+// Earlier coach feeds recorded the lift and conditioning together as plain text.
+function archiveSession(day) {
+  const text = legacyWod(day);
+  if (!text) return null;
+  const [first, ...blocks] = text.trim().split(/\n\s*\n/);
+  const [header, ...accessories] = first.split('\n');
+  const lift = /^(Bench|DL)\s+3[’']s$/i.exec(header.trim());
+  if (!lift) return {wod:text};
+  return {
+    liftKey:lift[1].toLowerCase() === 'bench' ? 'bp' : 'dl',
+    strengthScheme:'manual',
+    strength:['3 ismétléses sorozatok', ...accessories].join('\n'),
+    wod:blocks.join('\n\n')
+  };
+}
+
 function training() {
   const all = M.visibleClasses(plan());
   const today = M.today();
@@ -101,12 +118,13 @@ function training() {
   const choices = M.groupsFor(dayClasses);
   const group = selectedGroup(choices);
   const c = group[0];
-  const wod = c?.wod || (!dayClasses.length && legacyWod(date));
+  const session = c || (!dayClasses.length && archiveSession(date));
+  const wod = session?.wod;
   let html = calendar(all, today) + announcements(dayClasses, M.nowHu());
-  if (c || wod) {
+  if (session) {
     if (c) html += classTimes(group, choices);
     const canLog = date <= today && !preview;
-    html += `<div class="session-sheet">${strengthCard(c, group, canLog)}${wodCard(c, wod, group, canLog)}</div>`;
+    html += `<div class="session-sheet">${strengthCard(session, group, canLog)}${wodCard(c, wod, group, canLog)}</div>`;
   } else if (S.feedState === 'loading' && !S.remoteTime && !preview) {
     html += '<p class="empty" role="status">Órarend betöltése…</p>';
   } else if (S.feedState !== 'offline' || S.remoteTime || preview) {
@@ -187,7 +205,8 @@ $('#content').addEventListener('change', event => {
 });
 action('strength', () => {
   const group = selectedGroup(groups(date));
-  if (group[0]?.liftKey && !preview && date <= M.today()) strengthEditor(group[0], date, group, existingStrength(date, group, group[0]));
+  const lift = group[0] || archiveSession(date);
+  if (lift?.liftKey && !preview && date <= M.today()) strengthEditor(lift, date, group, existingStrength(date, group, lift));
 });
 action('note', () => {
   const group = selectedGroup(groups(date));
