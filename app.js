@@ -105,9 +105,9 @@ function strengthCard(c, group, canLog) {
 
 function wodCard(c, wod, group, canLog) {
   const note = noteOf(date, group);
-  const title = c?.title && c.title !== 'WOD' ? c.title : 'Edzésprogram';
+  const title = wod && c?.title && !['wod','metcon'].includes(c.title.trim().toLowerCase()) ? 'Metcon · ' + c.title : 'Metcon';
   return `<section class="wod-card" aria-labelledby="wod-title"><h2 id="wod-title">${esc(title)}</h2>
-    <p class="wod-board">${esc(wod || 'Az edző még nem tette közzé a feladatsort.')}</p>
+    <p class="wod-board">${esc(wod || 'A metcon még nincs közzétéve.')}</p>
     ${c?.alternatives ? `<details><summary>Könnyítési lehetőségek</summary><p class="pre">${esc(c.alternatives)}</p></details>` : ''}
     ${note ? `<p class="saved pre">${esc(note.note || note.details)}</p>` : ''}
     ${wod && canLog ? btn(note ? 'Eredmény módosítása' : 'Eredmény feljegyzése','note','','action primary') : ''}
@@ -138,12 +138,12 @@ function training() {
   const group = selectedGroup(choices);
   const c = group[0];
   const session = (c || !dayClasses.length) && daySession(group,date);
-  const wod = session?.wod;
+  const wod = session?.wod?.trim();
   let html = calendar(all, today) + announcements(dayClasses, M.nowHu());
   if (session) {
     if (c) html += classTimes(group, choices);
     const canLog = date <= today && !preview;
-    html += `<div class="session-sheet">${strengthCard(session, group, canLog)}${c || wod ? wodCard(c, wod, group, canLog) : ''}</div>`;
+    html += `<div class="session-sheet">${strengthCard(session, group, canLog)}${wodCard(c, wod, group, canLog)}</div>`;
   } else if (S.feedState === 'loading' && !S.remoteTime && !preview) {
     html += '<p class="empty" role="status">Órarend betöltése…</p>';
   } else if (S.feedState !== 'offline' || S.remoteTime || preview) {
