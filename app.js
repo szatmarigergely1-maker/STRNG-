@@ -24,13 +24,31 @@ const legacyWod = day => !preview ? S.legacyWods[day] : '';
 const groups = day => M.groupsFor(M.visibleClasses(plan()).filter(c => c.date === day));
 const selectedGroup = items => items.find(g => g.some(c => c.id === selected)) || items[0] || [];
 
+// Tuesday of each planned 5/3/1 training week.
+const cycleDays = new Map();
+for (const [tuesday, week] of [
+  ['2026-12-08',3], ['2026-12-15',4], ['2026-12-22',1],
+  ['2026-12-29',2], ['2027-01-05',3], ['2027-01-12',4]
+]) {
+  for (const [offset, liftKey] of ['bp','bp','dl','dl'].entries()) {
+    cycleDays.set(M.addDays(tuesday, offset), {liftKey, strengthScheme:'w531', strengthWeek:week});
+  }
+}
+function daySession(group, day) {
+  const planned = cycleDays.get(day);
+  const c = group[0];
+  if (c) return !c.liftKey && !M.isCustom(c) && planned ? {...c,...planned} : c;
+  const archived = archiveSession(day);
+  return planned ? {...archived,...planned} : archived;
+}
+
 function calendar(classes, today) {
   const start = M.weekStart(date);
   const days = Array.from({length:7}, (_, i) => {
     const key = M.addDays(start, i);
     const scheduled = classes.filter(c => c.date === key);
     const active = scheduled.some(c => c.status !== 'cancelled');
-    const hasPlan = active || (!scheduled.length && legacyWod(key));
+    const hasPlan = active || (!scheduled.length && (legacyWod(key) || cycleDays.has(key)));
     const label = [M.fullDate(key), key === today && 'ma', hasPlan && 'edzés', !active && scheduled.length > 0 && 'elmarad'].filter(Boolean).join(' · ');
     return `<button type="button" class="day${key === date ? ' selected' : ''}${key === today ? ' today' : ''}"
       data-act="date" data-val="${key}" aria-label="${esc(label)}" aria-pressed="${key === date}">
@@ -77,7 +95,8 @@ function strengthCard(c, group, canLog) {
   const rows = M.planRows(c, S.member, date);
   const old = existingStrength(date, group, c);
   return `<section class="strength-card" aria-labelledby="lift-title">
-    <p class="eyebrow">Főgyakorlat</p><h2 id="lift-title">${esc(M.LIFTS[c.liftKey])}</h2>
+    <p class="eyebrow">Főgyakorlat${c.strengthScheme === 'w531' ? ' · '+c.strengthWeek+'. hét'+(c.strengthWeek === 4 ? ' · Deload' : '') : ''}</p><h2 id="lift-title">${esc(M.LIFTS[c.liftKey])}</h2>
+    ${c.strengthScheme === 'w531' && M.CORE.includes(c.liftKey) && rows.every(row => !row.kg) ? btn('1RM megadása a kilókhoz','weights',c.liftKey,'action') : ''}
     ${plannedHTML(c, rows)}${c.strength ? `<p class="pre">${esc(c.strength)}</p>` : ''}
     ${old ? `<p class="recorded">${icon('check')} Mentve · ${esc(measuredText(old))}</p>` : ''}
     ${canLog ? btn(old ? 'Eredmény javítása' : 'Eredmény rögzítése','strength','','action primary') : ''}
@@ -118,22 +137,24 @@ function training() {
   const choices = M.groupsFor(dayClasses);
   const group = selectedGroup(choices);
   const c = group[0];
-  const session = c || (!dayClasses.length && archiveSession(date));
+  const session = (c || !dayClasses.length) && daySession(group,date);
   const wod = session?.wod;
   let html = calendar(all, today) + announcements(dayClasses, M.nowHu());
   if (session) {
     if (c) html += classTimes(group, choices);
     const canLog = date <= today && !preview;
-    html += `<div class="session-sheet">${strengthCard(session, group, canLog)}${wodCard(c, wod, group, canLog)}</div>`;
+    html += `<div class="session-sheet">${strengthCard(session, group, canLog)}${c || wod ? wodCard(c, wod, group, canLog) : ''}</div>`;
   } else if (S.feedState === 'loading' && !S.remoteTime && !preview) {
     html += '<p class="empty" role="status">Órarend betöltése…</p>';
   } else if (S.feedState !== 'offline' || S.remoteTime || preview) {
-    const next = all.find(x => x.date > date && x.status !== 'cancelled');
+    const available = [...new Set([...cycleDays.keys(), ...Object.keys(S.legacyWods), ...all.map(x => x.date)])].filter(day => {
+      const classes = all.filter(x => x.date === day);
+      return !classes.length || classes.some(x => x.status !== 'cancelled');
+    }).sort();
+    const next = available.find(day => day > date);
     const title = dayClasses.length ? 'Erre a napra nincs több óra.' : 'Erre a napra még nincs kiírt edzés.';
-    const previous = [...new Set([...Object.keys(S.legacyWods), ...all.map(x => x.date)])]
-      .filter(day => day < date && (all.some(x => x.date === day) ? all.some(x => x.date === day && x.status !== 'cancelled') : legacyWod(day)))
-      .sort().pop();
-    const nextStep = next ? btn('Következő óra · '+M.fmtDate(next.date),'date',next.date,'action primary') : (previous ? btn('Legutóbbi edzés · '+M.fmtDate(previous),'date',previous,'action') : '');
+    const previous = available.filter(day => day < date).pop();
+    const nextStep = next ? btn('Következő edzés · '+M.fmtDate(next),'date',next,'action primary') : (previous ? btn('Legutóbbi edzés · '+M.fmtDate(previous),'date',previous,'action') : '');
     html += `<section class="blank-day"><h2>${title}</h2>${nextStep}</section>`;
   }
   if (S.feedState === 'offline' && !preview) {
@@ -205,7 +226,7 @@ $('#content').addEventListener('change', event => {
 });
 action('strength', () => {
   const group = selectedGroup(groups(date));
-  const lift = group[0] || archiveSession(date);
+  const lift = daySession(group,date);
   if (lift?.liftKey && !preview && date <= M.today()) strengthEditor(lift, date, group, existingStrength(date, group, lift));
 });
 action('note', () => {
