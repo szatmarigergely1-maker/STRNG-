@@ -81,11 +81,25 @@ function slotEditor(id){
 }
 function noticeEditor(id){
   ensure();const existing=id?S.coach.announcements.find(x=>x.id===id):null,n=M.edited(existing)||{},stamp=S.coachVersion();
+  const today=M.today(), selected=ctx.date();
+  const day=week===M.weekStart(selected)&&selected>=today?selected:week>today?week:today;
   modal('Közlemény',`${input('title','Kiemelt üzenet',n.title||'','maxlength="220" placeholder="Pl. Ma 19 órakor összevont edzés lesz."')}${select('kind','Kiemelés',opt('cancel','Piros · elmaradás / fontos változás',n.kind||'cancel')+opt('event','Zöld · tájékoztatás',n.kind))}
-    <div class="twocol">${input('start','Megjelenés kezdete',n.startAt||M.nowHu(),'type="datetime-local"')}${input('end','Lejárat',n.endAt||M.today()+'T23:59','type="datetime-local"')}</div>${area('body','Részletek (opcionális)',n.body||'',2)}`,
-    {submit:'Közlemény mentése',onSave:f=>{
+    <div class="twocol">${input('start','Megjelenés kezdete',n.startAt||(day===today?M.nowHu():day+'T00:00'),'type="datetime-local"')}${input('end','Lejárat',n.endAt||M.addDays(day,1)+'T00:00','type="datetime-local"')}</div>${area('body','Részletek (opcionális)',n.body||'',2)}`,
+    {submit:'Piszkozat mentése',onShow:form=>{
+      const {start,end}=form.elements;
+      let autoEnd=!existing;
+      end.addEventListener('input',()=>{autoEnd=false;});
+      start.addEventListener('change',()=>{
+        if(autoEnd&&M.isDate(start.value.slice(0,10)))end.value=M.addDays(start.value.slice(0,10),1)+'T00:00';
+      });
+    },onSave:f=>{
       ensure();if(!f.title.trim()||!f.start||!f.end||f.end<=f.start)throw Error('Adj meg egy üzenetet és a kezdésnél későbbi lejáratot.');
-      S.editCoach(d=>M.draftItem(d,'announcements',{...n,id:id||M.uid(),title:f.title.trim(),kind:f.kind,startAt:f.start,endAt:f.end,body:f.body.trim(),publishAt:M.nowHu()}),stamp);saved();
+      if(f.end<=M.nowHu())throw Error('Ez a közlemény már lejárt. Adj meg későbbi lejáratot.');
+      S.editCoach(d=>M.draftItem(d,'announcements',{...n,id:id||M.uid(),title:f.title.trim(),kind:f.kind,startAt:f.start,endAt:f.end,body:f.body.trim(),publishAt:M.nowHu()}),stamp);
+      close();ctx.render();
+      modal('Piszkozat mentve',`<p>A közleményt csak ezen az eszközön mentetted. A vendégeknek közzé kell tenned.</p>
+        <p>Megjelenés magyar idő szerint<br>${esc(f.start.replace('T',' '))} – ${esc(f.end.replace('T',' '))}</p>
+        <div class="actions">${btn('Előnézet','coach-preview',f.start.slice(0,10))}${btn('Közzététel…','coach-publish','','action primary')}</div>`,{watch:false});
     }});
 }
 function patternEditor(){
@@ -129,7 +143,7 @@ function repositoryForm(){
 function publishPanel(){
   ensure();const partial=S.incompleteCount(),drafts=S.draftCount();
   const text=drafts?`${drafts} módosításból ${drafts-partial} közzétehető.${partial?' Az üres WOD-ok piszkozatban maradnak.':''}`:'A telefonon előkészített teljes órarendet küldheted el.';
-  modal('Órarend közzététele',`<p>${esc(text)}</p>
+  modal('Közzététel',`<p>${esc(text)}</p><p>A teljes tervet küldöd el, minden közzétehető órával és közleménnyel együtt.</p>
     ${S.connected()?`<p class="hint">${esc(S.repoDefaults().owner+'/'+S.repoDefaults().repo+' · '+S.repoDefaults().branch)}</p>`:btn('GitHub-kapcsolat beállítása','coach-connect','','action primary')}
     <details${S.connected()?'':' open'}><summary>Közzététel fájllal</summary><div class="stack"><p>Töltsd le a tervet, és tedd a GitHubon az index.html mellé. Utána ellenőrizheted a vendégeknek megjelenő változatot.</p>${btn('strng-plan.json letöltése','coach-export')}${btn('Élő terv ellenőrzése','coach-verify')}</div></details>`,
     {submit:S.connected()?'Közzététel GitHubra':'',watch:false,onSave:async()=>{
@@ -140,9 +154,19 @@ function restrict(name,fn){action('coach-'+name,(...args)=>{ensure();lastUse=Dat
 export function coachScreen(){
   const n=S.draftCount(),missing=S.incompleteCount(),match=S.onlineMatch();
   const status=S.coachIssue||(S.ghSent?'GitHubra elküldve · az élő oldal frissülésére vár.':n?`${n} piszkozat${missing?' · '+missing+' órához még WOD szükséges':''}`:match?'A vendégek a mentett tervet látják.':'Helyi terv · a vendégnézet közzététel után frissül.');
-  const notices=S.coach.announcements.map(M.edited).filter(x=>x&&x.endAt>M.nowHu()).sort((a,b)=>a.startAt.localeCompare(b.startAt));
+  const now=M.nowHu();
+  const notices=S.coach.announcements.filter(x=>M.edited(x)).sort((a,b)=>M.edited(a).startAt.localeCompare(M.edited(b).startAt));
+  const noticeRow=x=>{
+    const item=M.edited(x);
+    const live=S.feedState==='fresh'&&S.remote.announcements.some(y=>y.id===item.id&&JSON.stringify(y.published)===JSON.stringify(item));
+    const state=item.endAt<=now?'Lejárt':x.draft?'Piszkozat':!live?'Közzététel ellenőrzése szükséges':item.startAt>now?'Időzítve':'Aktív';
+    return `<div>${rowLink(item.title,'coach-notice',item.id)}<small>${state} · ${esc(item.startAt.replace('T',' '))} – ${esc(item.endAt.replace('T',' '))}</small>
+      ${item.endAt>now?btn('Előnézet','coach-preview',item.startAt.slice(0,10),'quiet'):''}</div>`;
+  };
+  const current=notices.filter(x=>M.edited(x).endAt>now),expired=notices.filter(x=>M.edited(x).endAt<=now);
   return `${heading('Edzői felület','Órarend',btn('Kilépés','coach-lock','','quiet'))}
     <section class="card"><div class="row wrap"><b>${esc(status)}</b>${btn('Közzététel','coach-publish','','action primary')}</div><div class="actions">${btn('Vendégelőnézet','coach-preview')}${btn('Új közlemény','coach-notice','','action','plus')}</div></section>
+    ${current.length?`<section class="card"><h2>Közlemények</h2>${current.map(noticeRow).join('')}</section>`:''}
     <div class="row"><h2>${esc(fmtWeek(week))}</h2><div class="arrows">${iconBtn('Előző hét','coach-week','-7','left')}${btn('Ma','coach-week','0','quiet')}${iconBtn('Következő hét','coach-week','7','right')}</div></div>
     <div class="stack">${Array.from({length:7},(_,i)=>{
       const date=M.addDays(week,i),items=dayItems(date),cs=items.map(M.edited),c=daySource(date),customs=cs.filter(M.isCustom);
@@ -152,7 +176,7 @@ export function coachScreen(){
         <details><summary>Időpontok és egyedi csoportok</summary><div class="stack">${cs.map(c=>rowLink(c.time+' · '+c.type+(c.status==='cancelled'?' · elmarad':''),'coach-slot',c.id)).join('')}
         ${customs.map(c=>btn(c.time+' · '+c.type+' programja','coach-custom',c.id)).join('')}${btn('Egyedi csoport hozzáadása','coach-new-custom',date)}${items.length?btn('Nap másolása','coach-copy-day',date):''}</div></details></section>`;
     }).join('')}</div>
-    ${notices.length?sections('Közlemények',notices.map(n=>rowLink(n.title,'coach-notice',n.id)).join('')):''}
+    ${expired.length?sections('Lejárt közlemények',expired.map(noticeRow).join('')):''}
     ${sections('Edzői eszközök',rowLink('Heti A / B / C beosztás','coach-pattern')+rowLink('Hét másolása','coach-copy-week')+
       rowLink('Edzői terv biztonsági mentése','coach-backup')+rowLink('Edzői terv visszaállítása fájlból','coach-restore')+rowLink('Élő terv ellenőrzése','coach-verify')+
       rowLink('Online terv betöltése szerkesztésre','coach-reload')+(S.connected()?rowLink('GitHub-kulcs elfelejtése','coach-disconnect'):'')+
@@ -173,7 +197,7 @@ export function initCoach(context){
   restrict('copy-day',d=>copyDay(d));restrict('copy-week',()=>copyDay(week,true));
   restrict('template',i=>{const t=S.coach.templates[Number(i)];if(t)editDay(ctx.date(),'',false,t.content||t.program||t.data||t);});
   restrict('week',n=>{week=Number(n)?M.addDays(week,Number(n)):M.weekStart(M.today());ctx.render();});
-  restrict('preview',()=>{close();ctx.preview(true);ctx.go('training');});restrict('back',()=>{ctx.preview(false);ctx.go('coach');});
+  restrict('preview',day=>{close();ctx.preview(true,day&&day<M.today()?M.today():day);ctx.go('training');});restrict('back',()=>{ctx.preview(false);ctx.go('coach');});
   restrict('publish',publishPanel);restrict('connect',repositoryForm);restrict('disconnect',()=>{S.disconnect();ctx.render();notify('GitHub-kapcsolat lezárva.');});
   restrict('export',()=>{const raw=S.planText();if(new Blob([raw]).size>2*1024*1024)throw Error('A nyilvános tervfájl meghaladja a 2 MB-ot.');download('strng-plan.json',raw);notify('Az órarendfájl letöltése elindult.');});
   restrict('backup',()=>download('strng-edzoi-mentes-'+M.today()+'.json',S.coachBackup()));

@@ -17,7 +17,7 @@ const linkedDay = new URLSearchParams(location.search).get('nap');
 let date = M.isDate(linkedDay) ? linkedDay : M.today();
 let selected = '';
 let preview = false;
-let lastDay = date;
+let lastDay = M.today();
 
 const plan = () => preview && isCoach() ? S.projected() : S.remote;
 const legacyWod = day => !preview ? S.legacyWods[day] : '';
@@ -65,11 +65,16 @@ function calendar(classes, today) {
 
 function activeNotices(now) {
   return plan().announcements.map(item => M.visible(item, now))
-    .filter(n => n && n.startAt <= now && now < n.endAt);
+    .filter(n => {
+      if (!n || n.endAt <= now) return false;
+      // A scheduled message is private until its start, even on a future calendar day.
+      if (!preview) return n.startAt <= now;
+      return n.startAt < M.addDays(date, 1)+'T00:00' && n.endAt > date+'T00:00';
+    });
 }
 function announcements(classes, now) {
   const active = activeNotices(now);
-  const messages = active.map(n => `<aside class="notice${n.kind === 'cancel' ? ' cancel' : ''}"><b>${esc(n.title)}</b>${n.body ? `<p>${esc(n.body)}</p>` : ''}</aside>`);
+  const messages = active.map(n => `<aside class="notice${n.kind === 'cancel' ? ' cancel' : ''}">${n.startAt > now ? `<small>Időzítve · ${esc(n.startAt.replace('T',' '))}</small><br>` : ''}<b>${esc(n.title)}</b>${n.body ? `<p class="pre">${esc(n.body)}</p>` : ''}</aside>`);
   for (const c of classes.filter(c => c.status === 'cancelled')) {
     messages.push(`<aside class="notice cancel"><b>A ${esc(c.time)}-os ${esc(c.type)} elmarad.</b>${c.changeNote ? `<p>${esc(c.changeNote)}</p>` : ''}</aside>`);
   }
@@ -164,9 +169,24 @@ function training() {
 }
 
 const views = {training, results:resultsPage, running:runPage, home:homePage, settings:settingsPage, coach:coachScreen};
-let renderedFeed, renderedMember;
+let renderedFeed, renderedMember, noticeTimer;
+function scheduleNotices() {
+  clearTimeout(noticeTimer);
+  if (page !== 'training') return;
+  const now = M.nowHu();
+  const next = plan().announcements.flatMap(x => [x.published,x.previous])
+    .filter(Boolean).flatMap(n => [n.publishAt,n.startAt,n.endAt])
+    .filter(t => t > now).sort()[0];
+  if (!next) return;
+  const delta = Date.parse(next+'Z') - Date.parse(now+'Z');
+  if (delta > 60000) return; // resume checks every minute
+  noticeTimer = setTimeout(() => {
+    if (!document.hidden && page === 'training' && !editing()) render();
+  }, 60000 - Date.now()%60000 + 25);
+}
 function render() {
   const active = document.activeElement;
+  scheduleNotices();
   renderedFeed = feedSignature();
   renderedMember = S.member;
   $('#content').innerHTML = `<p id="page-error" class="error" role="alert" tabindex="-1" ${S.memberIssue ? '' : 'hidden'}>${esc(S.memberIssue)}</p>`
@@ -199,15 +219,19 @@ function changeDate(d) {
 }
 
 function feedSignature() {
-  return JSON.stringify([M.visibleClasses(plan()), activeNotices(M.nowHu()), S.feedState, S.ghSent]);
+  return JSON.stringify([M.visibleClasses(plan()), activeNotices(M.nowHu()).map(n => [n,n.startAt > M.nowHu()]), S.feedState, S.ghSent]);
 }
 async function refresh() {
   await S.refreshFeed();
   if (editing()) return;
   if (isCoach()) S.reconcile();
   if ((page === 'training' || page === 'coach') && renderedFeed !== feedSignature()) render();
+  else scheduleNotices();
 }
-const context = {render, go, date:() => date, preview:b => { preview = b; }, refresh,
+const context = {render, go, date:() => date, preview:(b,day) => {
+    preview = b;
+    if (b && M.isDate(day)) { date = day; selected = ''; }
+  }, refresh,
   groupFor:log => groups(log.date).find(g => g.some(c => c.id === log.classId)) || []};
 initUI();
 initLogging(context);
@@ -257,6 +281,8 @@ function resume() {
     lastDay = today;
     render();
   }
+  if (page === 'training' && renderedFeed !== feedSignature()) render();
+  else scheduleNotices();
   refresh();
 }
 document.addEventListener('visibilitychange', resume);
